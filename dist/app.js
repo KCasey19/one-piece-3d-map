@@ -91,7 +91,8 @@ function viewRegion(key){
  const [lon,lat,zoom]=regionViews[key]
  dismiss();closePanel(false);hideHint()
  if(key==='belt'&&!settings.belts)toggle('belts')
- fly(lon,lat,small&&key==='red'?.84:zoom)
+ if(key==='red')viewCrossing(false)
+ else fly(lon,lat,zoom)
 }
 function regionButton(key){
  return '<button class="jump" data-region="'+key+'">'+icon('globe',16)+seas[key][lang]+'</button>'
@@ -141,10 +142,23 @@ function closePanel(move=true){
  if(location.hash)history.replaceState(null,'',location.pathname+location.search)
  if(focused&&move)fly(map.lon,map.lat,map.zoom)
 }
+// Leave room for the four entrances, the header and the open place card.
+function viewCrossing(withPanel){
+ const card=withPanel?panel.getBoundingClientRect():null
+ const top=small?126:98,bottom=small&&withPanel?(card.top||height*.53)-8:height-92
+ crossingInset=withPanel&&!small?card.right+8:0
+ const right=small&&withPanel?width:width-(small?66:88)
+ const shift=withPanel?(crossingInset+right-width)/2:0
+ const radius=min((bottom-top)*.795,(right-crossingInset)*1.15)
+ const zoom=clamp(radius/r0,minZoom,.81)
+ const center=height*mix(.527,small?.51:.492,smooth(minZoom,1,zoom))
+ fly(byId.reverse.lon,0,zoom,shift,center-(top+bottom)/2)
+}
 function choose(p){
  if(!p)return
  dismiss();mode='detail';marked=p.id;renderPanel()
  history.replaceState(null,'','#'+marked)
+ if(p.id==='reverse'){hideHint();viewCrossing(true);return}
  fly(p.lon,p.lat,small?2.05:2.15,small?0:min(197,width*.19),small?height*.15:0)
 }
 function showList(kind){
@@ -236,7 +250,7 @@ function zoomBy(f,x,y){
 function hideHint(){$('#hint').style.opacity='0'}
 const pointers=new Map()
 let origin,distance
-function targetAt(x,y){return hit.findLast(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.id||landAt(x,y)}
+function targetAt(x,y){return hit.findLast(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.id||(onCanal(x,y)?'reverse':landAt(x,y))}
 function pinch(){const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
 function updateHover(id){if(id!==hovered){hovered=id;canvas.style.cursor=id?'pointer':'grab';redraw()}}
 canvas.onpointerdown=e=>{

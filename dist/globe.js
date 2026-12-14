@@ -337,18 +337,95 @@ for(let i=0,roll=random(1871);i<360;i+=1.95){
   mesas.push({...onRidge(next,off),w,h:w*(.64+.14*roll()),image:45+(roll()>.5?0:1),flip:roll()>.5?-1:1,side})
  }
 }
+// Coordinates run from the shared summit to the water. Only the eastern
+// outlet flows in this order. All four intakes are outside the ±28° belts.
+const canals={
+ north:[-15.5,32.5],east:[15.5,32.5],
+ west:[-15.5,-32.5],south:[15.5,-32.5],
+ paradise:[18,0]
+}
+function canalPoint(key,t){
+ const [dx,dy]=canals[key]
+ return project(byId.reverse.lon+dx*t,byId.reverse.lat+dy*t,.007*(1-t))
+}
+
+// Extend the cliffs under the channels across the Calm Belts. The banks
+// taper back into the main spine just before the four mouths reach the sea.
+function bankWidth(latitude){
+ return 4.8+8.2*smooth(8,28,latitude)*(1-smooth(28,32,latitude))
+}
+for(let roll=random(2191),lat=13;lat<=29;lat+=1.55){
+ const edge=bankWidth(lat)-2.25
+ for(const x of [-1,1])for(const y of [-1,1]){
+  for(let step=edge;step>5;step-=3.1){
+   const point=onRidge(180+y*(lat+roll()*.6),x*(step+roll()*.45))
+   const w=.12+roll()*.025
+   mesas.push({...point,w,h:w*.64,image:roll()>.5?45:46,flip:roll()>.5?1:-1,side:step===edge?x:0})
+  }
+ }
+}
+const canalSegments=[]
+function drawCanals(){
+ ctx.save()
+ ctx.lineCap='round';ctx.lineJoin='round'
+ const breadth=clamp(.019*r,4,50)
+ for(const key of Object.keys(canals)){
+  const point=t=>canalPoint(key,t),start=point(0),end=point(1)
+  if(max(start.z,end.z)<-.06)continue
+  ctx.beginPath()
+  let last
+  for(let n=0;n<=64;n++){
+   const p=point(n/64)
+   if(p.z>0){
+    if(last?.z>0){
+     ctx.lineTo(p.x,p.y)
+     canalSegments.push([last,p])
+    }else ctx.moveTo(p.x,p.y)
+   }
+   last=p
+  }
+  // Cut a deep blue channel into the cliffs with bright shallow margins.
+  for(const [w,c,fade] of [[1.42,'#632923',.86],[1.16,'#abfff4',.9],[.95,'#19becb',.93],[.71,'#0867a5',.95]]){
+   const gradient=ctx.createLinearGradient(start.x,start.y,end.x,end.y)
+   gradient.addColorStop(0,c);gradient.addColorStop(fade,c);gradient.addColorStop(1,c+'00')
+   ctx.strokeStyle=gradient;ctx.lineWidth=breadth*w;ctx.stroke()
+  }
+  if(r<120)continue
+  const out=key==='paradise'
+  for(const t of out?[.6,.81]:[.36,.57,.78,.92]){
+   const p=point(t),q=point(t+(out?.015:-.015))
+   if(p.z<.12)continue
+   ctx.save();ctx.translate(p.x,p.y);ctx.rotate(atan2(q.y-p.y,q.x-p.x))
+   const d=clamp(breadth*.44,2.2,10)
+   ctx.beginPath();ctx.moveTo(-d*.54,-d);ctx.lineTo(d*.54,0);ctx.lineTo(-d*.54,d)
+   ctx.strokeStyle='#003661b0';ctx.lineWidth=d*.48+1.5;ctx.stroke()
+   ctx.strokeStyle='#e1fffa';ctx.lineWidth=d*.48;ctx.stroke()
+   ctx.restore()
+  }
+ }
+ ctx.restore()
+}
+function onCanal(x,y){
+ const radius=clamp(r*.012,6,34)
+ return canalSegments.some(([a,b])=>{
+  const dx=b.x-a.x,dy=b.y-a.y
+  const t=clamp(((x-a.x)*dx+(y-a.y)*dy)/(dx*dx+dy*dy||1),0,1)
+  return (x-a.x-dx*t)**2+(y-a.y-dy*t)**2<=radius**2
+ })
+}
 function redLine(){
+ canalSegments.length=0
  // Project the underlying plateau at its real width, including near the limb.
  ctx.save()
  ctx.beginPath();ctx.arc(ox,oy,r,0,TAU);ctx.clip()
  ctx.beginPath()
  function edge(a,offset){
-  const pt=onRidge(a,offset)
+  const pt=onRidge(a,offset*bankWidth(abs(a-180)))
   return project(pt.lon,pt.lat)
  }
- let a=edge(0,-4.8),b=edge(0,4.8)
+ let a=edge(0,-1),b=edge(0,1)
  for(let i=1;i<=360;i++){
-  const c=edge(i,-4.8),d=edge(i,4.8)
+  const c=edge(i,-1),d=edge(i,1)
   if(min(a.z,b.z,c.z,d.z)>.015){
    ctx.moveTo(a.x,a.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.lineTo(b.x,b.y);ctx.closePath()
   }
@@ -370,26 +447,23 @@ function redLine(){
   ctx.drawImage(art[m.image],-w/2,-h*.55,w,h)
   ctx.restore()
  }
- // Four uphill canals and the channel to Twin Cape at Reverse Mountain.
- const channels=settings.terrain?[[-14,-19],[13,-19],[12,18],[-12,18],[18,0]]:[[-10,-15],[10,-15],[10,15],[-10,15],[11,0]]
- for(const [dx,dy] of channels){
-  const point=t=>project(-122+dx*t,dy*t,.007)
-  const start=point(0),end=point(1)
-  if(max(start.z,end.z)<-.02)continue
-  ctx.beginPath();pathLine(point,0,1,.025)
-  ctx.lineCap='round'
-  for(const [n,c] of [[.014,'#7d3329'],[.0115,'#65dbe2'],[.008,'#126998']]){
-   const gradient=ctx.createLinearGradient(start.x,start.y,end.x,end.y)
-   gradient.addColorStop(0,c);gradient.addColorStop(.77,c);gradient.addColorStop(1,c+'00')
-   ctx.strokeStyle=gradient;ctx.lineWidth=max(.8,n*r);ctx.stroke()
-  }
- }
+ drawCanals()
 }
 const curves={arlong:9,garden:6,drum:-3.2,alabasta:5.4,jaya:2.8,skypiea:-3.8,'long-ring':-3.4,'water-7':2.7,enies:-6,thriller:3.4,sabaody:6,amazon:-4,impel:-3,marineford:1}
 function voyagePoint(a,b,t){
- // Follow the channels through the Red Line before turning into open water.
- if(b.id==='reverse')return project(-122+22*(1-t)-6*pow(1-t,4),33*(1-t),.007*t)
- if(a.id==='reverse')return project(-122+34*t,5*smooth(.51,1,t),.007*(1-t))
+ // Use the same projected channels for the gold route and the currents.
+ if(b.id==='reverse'){
+  const entry=12/68
+  if(t>=entry)return canalPoint(a.zone,(1-t)/(1-entry))
+  const [dx,lat]=canals[a.zone],u=t/entry
+  return project(a.lon+wrap(b.lon+dx-a.lon)*u,mix(a.lat,b.lat+lat,u)-Math.sign(lat)*.75*sin(PI*u))
+ }
+ if(a.id==='reverse'){
+  const exit=36/68
+  if(t<=exit)return canalPoint('paradise',t/exit)
+  const u=(t-exit)/(1-exit)
+  return project(mix(a.lon+canals.paradise[0],b.lon,u),mix(a.lat,b.lat,smooth(0,1,u)))
+ }
  const dx=wrap(b.lon-a.lon),dy=b.lat-a.lat,len=Math.hypot(dx,dy),bend=(curves[a.id]??(len*.14))*sin(PI*t)
  return project(a.lon+dx*t-dy/len*bend,a.lat+dy*t+dx/len*bend)
 }
@@ -470,6 +544,40 @@ function island(p){
  ctx.globalAlpha=1
 }
 function intersection(a,b){return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h}
+// Name the seas at their respective canal mouths when facing the crossing.
+// The regular regional titles are on the far sides of the four oceans.
+let crossingInset=0
+function crossingNames(occupied){
+ if(r<120||abs(wrap(map.lon-byId.reverse.lon))>27||abs(map.lat)>27)return
+ const focus=marked==='reverse'
+ const fs=clamp(r*.026,width<900?12:14,19)
+ ctx.save()
+ ctx.font='700 '+fs+'px '+localFont(true)
+ ctx.textBaseline='middle';ctx.textAlign='center'
+ ctx.letterSpacing=(lang===0?.095:.17)*fs+'px'
+ ctx.lineJoin='round';ctx.lineWidth=3
+ ctx.strokeStyle='#032640cd';ctx.fillStyle='#d3f9ff'
+ ctx.shadowColor='#001624';ctx.shadowBlur=6
+ for(const [key,[dx,lat]] of Object.entries(canals)){
+  const end=canalPoint(key,1)
+  if(end.z<.18)continue
+  const text=seas[key][lang].toUpperCase(),w=ctx.measureText(text).width+10
+  const anchor=end.x+Math.sign(dx)*(w/2+fs*.62)
+  const toolbar=end.y>height-350&&!(small&&focus)
+  const right=width-(toolbar?(small?66:88):5)
+  const left=focus&&!small?crossingInset:5
+  if(end.x<left||end.x>right)continue
+  const x=clamp(anchor,left+w/2,right-w/2)
+  const offset=abs(x-anchor)>fs?-fs*1.36:fs*.43
+  const y=end.y+(lat?Math.sign(lat)*offset:max(36,fs*2.05))
+  if(y<(small?126:92)||y>height-14)continue
+  const box={x:x-w/2,y:y-fs*.75,w,h:fs*1.5}
+  if(occupied.some(b=>intersection(b,box)))continue
+  ctx.strokeText(text,x,y);ctx.fillText(text,x,y)
+  occupied.push(box)
+ }
+ ctx.restore()
+}
 // Fit type to the projected tangent, with the island names taking priority.
 function territoryNames(occupied){
  const blocked=occupied.concat(landmarks.map(p=>({x:p.x-p.w*.5,y:p.y-p.h*.78,w:p.w,h:p.h})))
@@ -481,7 +589,7 @@ function territoryNames(occupied){
   ctx.font='700 '+fs+'px '+localFont(true)
   const letters=[...seas[key][lang].toUpperCase()]
   const sizes=letters.map(l=>ctx.measureText(l).width)
-  const gap=fs*(lang===0?.22:.35)
+  const gap=fs*(lang===0?(r<390?.135:.22):.35)
   const len=sizes.reduce((a,b)=>a+b)+gap*(letters.length-1)
   const a=abs(cos(angle)),b=abs(sin(angle)),w=a*len+b*fs+15,h=b*len+a*fs+8
   const box={x:x-w*.5,y:y-h*.5,w,h}
@@ -510,9 +618,11 @@ function territoryNames(occupied){
  if(settings.belts&&r>142){
   for(const lat of [24.5,-24.5]){
    // Try neighboring longitudes when a place or the Red Line blocks the middle.
-   for(let n=0;n<61;n++){
+   for(let n=0;n<91;n++){
     const lon=map.lon+(n%2===0?1:-1)*Math.ceil(n/2)
-    if(abs(sin((lon-58)*D)*cos(lat*D))<.16+70/r)continue
+    const nearMountain=abs(wrap(lon-byId.reverse.lon))<90
+    const gap=nearMountain?.248+(r<390?50:62)/r:.16+70/r
+    if(abs(sin((lon-58)*D)*cos(lat*D))<gap)continue
     const p=project(lon,lat),next=project(lon+.05,lat)
     const angle=atan2(next.y-p.y,next.x-p.x)
     if(abs(angle)>1.1||p.z<.17)continue
@@ -576,13 +686,14 @@ function draw(){
     ctx.drawImage(art[17],-s/2,-s*.88,s,s*.91);ctx.restore()
    }
  }
- const occupied=[]
- for(let p of landmarks.slice().sort((a,b)=>b.w-a.w)){
-   if(settings.labels||marked===p.id||hovered===p.id)label(p,occupied,images)
- }
  const v=ctx.createLinearGradient(0,height*.76,0,height)
  v.addColorStop(0,'#01112200');v.addColorStop(1,'#010d209e')
  ctx.fillStyle=v;ctx.fillRect(0,height*.76,width,height*.25)
+ const occupied=[]
+ if(settings.regions)crossingNames(occupied)
+ for(let p of landmarks.slice().sort((a,b)=>b.w-a.w)){
+   if(settings.labels||marked===p.id||hovered===p.id)label(p,occupied,images)
+ }
  if(settings.regions)territoryNames(occupied)
 }
 
