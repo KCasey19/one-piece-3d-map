@@ -6,7 +6,7 @@ const smooth=(a,b,v)=>{let x=unit(a,b,v);return x*x*(3-2*x)}
 function random(seed){return ()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
 const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,terrain:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
-const art=[],assets={}, ready=[]
+const art=[],assets={},ready=[],loadedImages=new Set()
 let width,height,r0,r,ox,oy,st,ct,small,pixel,minZoom,marked=null,frame,hit=[],landmarks=[],worldScale
 const crops=[
  [[1,5,404,389],[416,36,409,362],[834,40,417,336],[4,404,392,380],[406,414,422,380],[837,410,408,381],[4,804,391,406],[397,807,438,395],[842,806,405,403]],
@@ -17,14 +17,16 @@ const crops=[
  [[20,30,388,355],[420,44,403,340],[837,28,403,361],[3,431,406,362],[413,421,411,364],[828,415,420,380],[5,807,401,394],[418,830,404,370],[829,821,417,386]],
  [[5,41,400,344],[418,30,408,354],[834,15,420,382],[2,413,411,389],[416,417,410,391],[830,417,422,391],[8,843,399,373],[414,828,410,390],[830,831,422,385]]
 ]
-;['paradise','east','new','blue','sea','air','northern','southern','land','shores'].forEach((name,i)=>{
+;['paradise','east','new','blue','sea','air','northern','southern','land','shores','land-base'].forEach((name,i)=>{
  const im=new Image();assets[name]=im
  ready.push(new Promise(resolve=>{
   im.onload=()=>{if(crops[i])crops[i].forEach(([x,y,w,h],k)=>{
    const c=surface(w,h),p=c.getContext('2d');p.drawImage(im,x,y,w,h,0,0,w,h);art[9*i+k]=c
-  });redraw();resolve()};im.onerror=resolve
+  });loadedImages.add(name);redraw();resolve()};im.onerror=resolve
  }))
- im.src='images/'+name+(i===4?'.jpg':i===9?'.png':'.webp')
+ const ext=name==='sea'?'.jpg':name==='shores'?'.png':'.webp'
+ const revision=name==='land'||name==='shores'?'?v=5':''
+ im.src='images/'+name+ext+revision
 })
 const islets=[]
 for(let roll=random(741),i=0;i<300;i++){
@@ -85,14 +87,22 @@ function glow(x,y,w,h,stops){
 // The left edge of both charts runs through Reverse Mountain at longitude -122.
 const landKeys=["","rubeck","swallow","minion","spider","notice","flevance","lvneel","kuen","shells","orange","kumate","foosha","syrup","arlong","cozia","oykot","loguetown","sixis","shimotsuki","ilusia","kano","toroa","las-camp","ohara","briss","centaurea","baterilla","sorbet","black-drum","torino","karate","whisky","garden","drum","alabasta","jaya","long-ring","sabaody","punk","dressrosa","cake","wano","egghead","elbaf","hachinosu","mainland"]
 const countrySet=new Set(landKeys.slice(1,-1))
-let shorePixels,renderTerrain
-function chartPixels(img){
- const c=surface(img.width,img.height),p=c.getContext('2d',{willReadFrequently:true})
- p.drawImage(img,0,0)
- return p.getImageData(0,0,c.width,c.height).data
+let shorePixels,renderTerrain,renderBase
+let useCanvas=false
+// naturalWidth becomes available before a browser can draw the pixels.
+// Never cache a texture or hit mask until its image has fired load.
+function landVisible(){
+ return settings.terrain&&(loadedImages.has('land')||loadedImages.has('land-base'))
+}
+function chartPixels(img,w=img.width,h=img.height){
+ const c=surface(w,h),p=c.getContext('2d',{willReadFrequently:true})
+ p.drawImage(img,0,0,w,h)
+ const data=p.getImageData(0,0,c.width,c.height).data
+ c.width=c.height=1
+ return data
 }
 function terrainKey(lon,lat){
- if(!settings.terrain||!assets.land.naturalWidth||!assets.shores.naturalWidth)return ''
+ if(!landVisible()||!loadedImages.has('shores'))return ''
  if(!shorePixels)shorePixels=chartPixels(assets.shores)
  const x=Math.floor((lon+482)/360*1024)&1023,y=clamp(Math.floor((90-lat)/180*512),0,511)
  return landKeys[shorePixels[(y*1024+x)*4]]||''
@@ -149,8 +159,15 @@ function hardwareTerrain(img){
  gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_MIN_FILTER,gpu.LINEAR_MIPMAP_LINEAR)
  gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_MAG_FILTER,gpu.LINEAR)
  gpu.generateMipmap(gpu.TEXTURE_2D)
- if(gpu.getError()!==gpu.NO_ERROR)return null
- layer.addEventListener('webglcontextlost',e=>{e.preventDefault();renderTerrain=null;redraw()})
+ // Check an inland point on Flevance once, before relying on this WebGL
+ // context. Some devices accept the upload but produce a transparent layer.
+ const probe=new Uint8Array(4)
+ gpu.uniform3f(center,.5,.5,512)
+ gpu.uniform3f(rotation,sin(48*D),cos(48*D),(164+122)/360)
+ gpu.drawArrays(gpu.TRIANGLES,0,3)
+ gpu.readPixels(0,0,1,1,gpu.RGBA,gpu.UNSIGNED_BYTE,probe)
+ if(gpu.getError()!==gpu.NO_ERROR||probe[3]<128)return null
+ layer.addEventListener('webglcontextlost',e=>{e.preventDefault();useCanvas=true;renderTerrain=null;redraw()})
  return ()=>{
   const scale=min(pixel,1.5)
   const w=Math.round(width*scale),h=Math.round(height*scale)
@@ -167,7 +184,9 @@ function hardwareTerrain(img){
 // from the poles and horizon, where the orthographic projection changes slowly.
 function softwareTerrain(img){
  const layer=surface(1,1),p=layer.getContext('2d')
- const rgba=chartPixels(img),src=new Uint32Array(rgba.buffer)
+ // Smooth the small relief map once before projecting it onto the globe.
+ const cols=max(img.width,2048),rows=cols/2,ang=cols/TAU
+ const src=new Uint32Array(chartPixels(img,cols,rows).buffer)
  let pixels,dest
  return ()=>{
   const scale=min(1,Math.sqrt(1450000/(width*height)))
@@ -177,7 +196,7 @@ function softwareTerrain(img){
    pixels=p.createImageData(w,h);dest=new Uint32Array(pixels.data.buffer)
   }
   dest.fill(0)
-  const radius=r*scale,cx=ox*scale-.5,cy=oy*scale-.5,invr=1/radius,ang=4096/TAU,start=(map.lon+122)*4096/360
+  const radius=r*scale,cx=ox*scale-.5,cy=oy*scale-.5,invr=1/radius,start=(map.lon+122)*cols/360
   let u,v,dist
   for(let y=max(0,Math.ceil(cy-radius));y<min(h,cy+radius);y++){
    const ty=(cy-y)*invr,sq=1-ty*ty,reach=radius*sqrt(sq)
@@ -186,7 +205,7 @@ function softwareTerrain(img){
     const tx=(col-cx)*invr,tz=sqrt(max(0,sq-tx*tx))
     const s=clamp(ty*ct+tz*st,-1,1)
     u=start+ang*atan2(tx,tz*ct-ty*st)
-    v=1024-ang*asin(s)
+    v=rows/2-ang*asin(s)
     dist=min(tz,1-abs(s))
    }
    sample(x)
@@ -195,12 +214,12 @@ function softwareTerrain(img){
     const a=u,b=v
     sample(x+span)
     let du=u-a
-    if(du>2048)du-=4096
-    if(du< -2048)du+=4096
+    if(du>cols/2)du-=cols
+    if(du< -cols/2)du+=cols
     du/=span
     const dv=(v-b)/span
     for(let i=0;i<span;i++){
-     const source=(Math.floor(a+du*i)&4095)+4096*clamp(Math.floor(b+dv*i),0,2047)
+     const source=(Math.floor(a+du*i)&(cols-1))+cols*clamp(Math.floor(b+dv*i),0,rows-1)
      dest[x+y*w+i]=src[source]
     }
     x+=span
@@ -211,14 +230,28 @@ function softwareTerrain(img){
  }
 }
 function drawLand(){
- if(!settings.terrain||!assets.land.naturalWidth)return
- if(!renderTerrain){
-  try{renderTerrain=hardwareTerrain(assets.land)}catch{renderTerrain=null}
-  if(!renderTerrain)renderTerrain=softwareTerrain(assets.land)
+ if(!landVisible())return
+ if(loadedImages.has('land')){
+  if(!renderTerrain&&!useCanvas){
+   try{renderTerrain=hardwareTerrain(assets.land)}catch{useCanvas=true}
+  }
+  try{
+   renderTerrain??=softwareTerrain(assets.land)
+   renderTerrain()
+   renderBase=null
+   return
+  }catch{
+   // Stay on the smaller map if the device cannot allocate full relief.
+   loadedImages.delete('land')
+   renderTerrain=null
+  }
  }
- renderTerrain()
+ if(loadedImages.has('land-base')){
+  renderBase??=softwareTerrain(assets['land-base'])
+  renderBase()
+ }
 }
-function hasLand(item){return settings.terrain&&assets.land.naturalWidth&&countrySet.has(item.id)}
+function hasLand(item){return landVisible()&&countrySet.has(item.id)}
 
 let seaPattern
 function ocean(){
@@ -227,7 +260,7 @@ function ocean(){
  circle(ox,oy,r+130,halo)
  ctx.save()
  circle(ox,oy,r,'#06477e');ctx.clip()
- if(assets.sea.naturalWidth){
+ if(loadedImages.has('sea')){
   if(!seaPattern) seaPattern=ctx.createPattern(assets.sea,'repeat')
   const size=r*TAU/7
   const offset=ox-r*map.lon*D

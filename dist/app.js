@@ -21,6 +21,11 @@ function read(key,d){try{return JSON.parse(localStorage.getItem('logpose3.'+key)
 function write(key,v){try{localStorage.setItem('logpose3.'+key,JSON.stringify(v))}catch{}}
 let lang=read('lang',0),saved=new Set(read('saved',[]).filter(id=>byId[id]))
 Object.assign(settings,read('settings',{}))
+// Restore land once for existing maps, preserving other saved layer choices.
+if(!read('landRestored',false)){
+ settings.terrain=true
+ write('landRestored',true)
+}
 const L=(...a)=>a[lang]
 const words={
   subtitle:['World Atlas','世界地圖','世界地図'],query:['Search islands, seas, and more…','搜尋島嶼、海域與地點…','島や海域、地名を検索…'],
