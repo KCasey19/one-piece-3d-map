@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<title>One Piece World Atlas</title>
+<meta name="description" content="Sail the Grand Line on a 3D fan atlas. Explore the islands of One Piece in English, Traditional Chinese and Japanese.">
+<meta name="theme-color" content="#040c1a">
+<link rel="icon" href="images/compass.svg">
+<link rel="preload" as="image" href="images/land-base.webp">
+<link rel="preload" as="image" href="images/shores.png?v=5">
+<link rel="preload" as="image" href="images/sea.jpg">
+<link rel="preload" as="image" href="images/paradise.webp">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<canvas id="sky" aria-hidden="true"></canvas>
+<canvas id="atlas" tabindex="0"></canvas>
+<header>
+ <button id="brand"><img src="images/compass.svg" alt=""><span>One Piece<b id="subtitle">WORLD ATLAS</b></span></button>
+ <section id="searchArea">
+  <div id="searchBar" class="glass"><i data-icon="search"></i><input id="query" type="search" autocomplete="off" spellcheck="false" aria-controls="searchMenu" aria-expanded="false"><kbd>/</kbd><button id="clear" hidden data-icon="close"></button></div>
+  <div id="searchMenu" class="glass floating" hidden></div>
+ </section>
+ <nav>
+  <button class="glass lang" id="language" aria-expanded="false"><i data-icon="globe"></i><span></span><i data-icon="down"></i></button>
+  <button class="glass round" id="bookmarks" data-icon="save"></button>
+  <button class="glass round" id="help" data-icon="help"></button>
+  <div class="glass floating" id="languageMenu" hidden></div>
+ </nav>
+</header>
+<aside id="toolbar">
+ <button id="north">
+  <svg viewBox="0 0 80 80" aria-hidden="true">
+   <circle cx="40" cy="40" r="38" fill="#031629e0" stroke="#a5cce680"/>
+   <circle cx="40" cy="40" r="33" fill="none" stroke="#f4d49090" stroke-width="3" stroke-dasharray="1 5.48"/>
+   <rect x="33" y="5" width="14" height="15" rx="5" fill="#061b30"/>
+   <text x="40" y="18" text-anchor="middle" font-family="Inter,sans-serif" font-size="12" font-weight="600" fill="#ffe2a1">N</text>
+   <g transform="rotate(26 40 40)"><path d="M40 13 48 40H32Z" fill="#ff5761"/><path d="M40 13V40H32Z" fill="#b52637"/><path d="M40 67 48 40H32Z" fill="#e3e9ee"/><path d="M40 67V40H32Z" fill="#899eb2"/></g>
+   <circle cx="40" cy="40" r="4" fill="#ac8749" stroke="#ffde98" stroke-width="1.7"/>
+  </svg>
+ </button>
+ <div class="glass zoom"><button id="plus" data-icon="plus"></button><span></span><button id="minus" data-icon="minus"></button></div>
+ <button id="home" class="glass square" data-icon="target"></button>
+ <button id="layers" class="glass square" data-icon="layers" aria-expanded="false"></button>
+</aside>
+<div id="layerMenu" class="glass floating" hidden></div>
+<footer>
+ <div class="glass" id="routeWidget">
+  <button id="routeButton"><i data-icon="boat"></i><span></span><i data-icon="up"></i></button>
+  <button id="routeSwitch" role="switch" aria-checked="true" class="switch"></button>
+ </div>
+</footer>
+<div id="hint"></div>
+<article id="panel" class="glass" hidden></article>
+<div id="toast" class="glass" role="status" hidden></div>
+<dialog id="guide" class="glass"></dialog>
+</main>
+<script src="places.js"></script>
+<script src="globe.js?v=5"></script>
+<script src="app.js?v=5"></script>
+</body>
+</html>
