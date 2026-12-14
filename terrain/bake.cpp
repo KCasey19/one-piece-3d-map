@@ -79,7 +79,7 @@ void outline(){
   float lon=x/K-122,lat=90-y/K;
   if(z&&abs(abs(lat)-24.5f)<4) z=0;
   if(z&&ids[z]=="alabasta"&&lat<-7.4){
-   float delta=lon+18+.8*sin(1.05*lat)+.18*noise(.1*x,.1*y);
+   float delta=lon+53+.8*sin(1.05*lat)+.18*noise(.1*x,.1*y);
    if(abs(delta)<.16+.72*fade(-11,-17,lat))z=0;
   }
   cells[i]=z;

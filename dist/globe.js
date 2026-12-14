@@ -5,7 +5,10 @@ const unit=(a,b,v)=>clamp((v-a)/(b-a),0,1)
 const smooth=(a,b,v)=>{let x=unit(a,b,v);return x*x*(3-2*x)}
 function random(seed){return ()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,terrain:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
+// Center the initial view between the first and last surface stops in Paradise.
+const paradiseCenter=(byId.whisky.lon+byId.marineford.lon)/2
+const homeView={lon:paradiseCenter,lat:0,zoom:0}
+const map={...homeView,shift:0,lift:0}, settings={route:true,terrain:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
 const art=[],assets={},ready=[],loadedImages=new Set()
 let width,height,r0,r,ox,oy,st,ct,small,pixel,minZoom,marked=null,frame,hit=[],landmarks=[],worldScale
 const crops=[
@@ -25,7 +28,7 @@ const crops=[
   });loadedImages.add(name);redraw();resolve()};im.onerror=resolve
  }))
  const ext=name==='sea'?'.jpg':name==='shores'?'.png':'.webp'
- const revision=name==='land'||name==='shores'?'?v=5':''
+ const revision=['land','land-base','shores'].includes(name)?'?v=6':''
  im.src='images/'+name+ext+revision
 })
 const islets=[]
@@ -39,7 +42,10 @@ function resize(){
  for(const c of [canvas,skyCanvas]){c.width=width*pixel;c.height=height*pixel;c.getContext('2d').setTransform(pixel,0,0,pixel,0,0)}
  r0=small?max(width*.92,height*.81):clamp(width*.648,height*.99,height*1.085)
  minZoom=.404*min(width,height)/r0
- map.zoom=max(minZoom,map.zoom)
+ // Fit both ends of Paradise on wide screens, keeping landmarks legible on phones.
+ const atHome=map.lon===homeView.lon&&map.lat===homeView.lat&&map.zoom===homeView.zoom
+ homeView.zoom=small?.72:clamp(width*.44/r0,.6,.68)
+ map.zoom=atHome?homeView.zoom:max(minZoom,map.zoom)
  drawSky();redraw()
 }
 function drawSky(){
@@ -482,7 +488,7 @@ function redLine(){
  }
  drawCanals()
 }
-const curves={arlong:9,garden:6,drum:-3.2,alabasta:5.4,jaya:2.8,skypiea:-3.8,'long-ring':-3.4,'water-7':2.7,enies:-6,thriller:3.4,sabaody:6,amazon:-4,impel:-3,marineford:1}
+const curves={arlong:9,garden:6,drum:-3.2,alabasta:5.4,jaya:2.8,skypiea:3.6,'long-ring':-3.4,'water-7':2.7,enies:-6,thriller:3.4,sabaody:6,amazon:-4,impel:-3,marineford:1}
 function voyagePoint(a,b,t){
  // Use the same projected channels for the gold route and the currents.
  if(b.id==='reverse'){
@@ -541,7 +547,7 @@ function seaTitle(str,lon,lat,size,opacity,angle=0){
 }
 function regions(){
  ctx.textAlign='center'
- for(let [t,x,y,s,a,angle] of [['gl',.6,13.2,28,.92],['gl',-66,0,26,.73],['new',111,16,27,.75],['east',-12,36,30,.79],['south',-22,-39,29,.8],['west',145,-39,29,.78],['north',145,32.6,29,.78]])seaTitle(seas[t][lang],x,y,s,a,angle)
+ for(let [t,x,y,s,a,angle] of [['gl',paradiseCenter,13,30,.96],['new',111,16,27,.75],['east',-12,36,30,.79],['south',-22,-39,29,.8],['west',145,-39,29,.78],['north',145,32.6,29,.78]])seaTitle(seas[t][lang],x,y,s,a,angle)
 }
 function pond(p){
  let {x,y,w,h,z,id}=p,roll=random(821)

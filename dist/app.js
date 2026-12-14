@@ -90,7 +90,8 @@ function row(p,idx){
 }
 function normalize(s){return s.toLowerCase().normalize('NFKC').replace(/[\s\-・.,’']/g,'')}
 const regionViews={
- belt:[0,0,1],red:[-122,0,1],east:[-39,44,.82],north:[153,47,.83],south:[-46,-46,.8],west:[154,-45,.79]
+ get belt(){return [homeView.lon,homeView.lat,homeView.zoom]},
+ red:[-122,0,1],east:[-39,44,.82],north:[153,47,.83],south:[-46,-46,.8],west:[154,-45,.79]
 }
 function viewRegion(key){
  const [lon,lat,zoom]=regionViews[key]
@@ -238,7 +239,7 @@ document.addEventListener('click',e=>{
  }
 })
 
-function reset(){dismiss();closePanel(false);fly(0,0,1)}
+function reset(){dismiss();closePanel(false);fly(homeView.lon,homeView.lat,homeView.zoom)}
 function syncZoom(){$('#plus').disabled=map.zoom>=4;$('#minus').disabled=map.zoom<=minZoom+.0001}
 function snap(){map.lat=clamp(map.lat,-88+asin((oy-(height*mix(.527,small?.51:.492,smooth(minZoom,1,map.zoom))-map.lift))/r)/D,88);map.lon=wrap(map.lon)}
 function zoomBy(f,x,y){

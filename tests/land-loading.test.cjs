@@ -31,7 +31,7 @@ test('use the small map until the complete land image is ready', () => {
   assets['land-base'].onload()
   drawLand()
   assert.equal(hasLand(byId.alabasta), true)
-  assert.equal(terrainKey(-24, -10), '')
+  assert.equal(terrainKey(byId.alabasta.lon, byId.alabasta.lat), '')
   assets.land.onload()
   drawLand()
   assert.deepEqual(drawn, ['images/land-base.webp', 'images/land.webp'])
