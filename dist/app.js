@@ -26,7 +26,7 @@ const words={
   subtitle:['World Atlas','世界地圖','世界地図'],query:['Search islands, seas, and more…','搜尋島嶼、海域與地點…','島や海域、地名を検索…'],
   bookmarks:['Saved places','已儲存的地點','保存した場所'],brand:['Reset view','重設地圖','初期表示に戻す'],help:['Atlas guide','地圖指南','地図ガイド'],clear:['Clear search','清除搜尋','検索をクリア'],
   language:['Language','語言','言語'],north:['View full globe','查看全球','地球全体を表示'],home:['Recenter map','回到初始位置','初期位置に戻す'],layers:['Map layers','地圖圖層','地図のレイヤー'],
-  plus:['Zoom in','放大','拡大'],minus:['Zoom out','縮小','縮小'],route:['Straw Hat Route','草帽一行人航線','麦わらの一味の航路'],labels:['Place names','地名','地名'],belts:seas.belt,grid:['Map grid','經緯網','緯度・経度'],regions:['Sea names','海域名稱','海域名'],clouds:['Clouds','雲層','雲'],islets:['Small islets','小島','小さな島々'],
+  plus:['Zoom in','放大','拡大'],minus:['Zoom out','縮小','縮小'],route:['Straw Hat Route','草帽一行人航線','麦わらの一味の航路'],labels:['Place names','地名','地名'],terrain:['Landmasses','陸地地形','陸地の地形'],belts:seas.belt,grid:['Map grid','經緯網','緯度・経度'],regions:['Sea names','海域名稱','海域名'],clouds:['Clouds','雲層','雲'],islets:['Small islets','小島','小さな島々'],
   close:['Close','關閉','閉じる'],save:['Save','儲存','保存'],saved:['Saved','已儲存','保存済み'],copy:['Copy link','複製連結','リンクをコピー'],copied:['Link copied','連結已複製','コピーしました'],
   prev:['Previous stop','上一站','前の場所'],next:['Next stop','下一站','次の場所'],none:['No places found. Try another name or sea.','找不到地點，請試試其他名稱或海域。','見つかりません。別の地名や海域名でお試しください。'],
   empty:['Select an island and tap Save to keep it here.','選取島嶼並按下「儲存」，即可在這裡找到它。','島を選んで「保存」を押すと、ここに表示されます。'],
@@ -236,7 +236,7 @@ function zoomBy(f,x,y){
 function hideHint(){$('#hint').style.opacity='0'}
 const pointers=new Map()
 let origin,distance
-function targetAt(x,y){return hit.findLast(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.id||''}
+function targetAt(x,y){return hit.findLast(b=>x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.id||landAt(x,y)}
 function pinch(){const [a,b]=pointers.values();return Math.hypot(a.x-b.x,a.y-b.y)}
 function updateHover(id){if(id!==hovered){hovered=id;canvas.style.cursor=id?'pointer':'grab';redraw()}}
 canvas.onpointerdown=e=>{

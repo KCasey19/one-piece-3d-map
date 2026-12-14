@@ -5,7 +5,7 @@ const unit=(a,b,v)=>clamp((v-a)/(b-a),0,1)
 const smooth=(a,b,v)=>{let x=unit(a,b,v);return x*x*(3-2*x)}
 function random(seed){return ()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
+const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,terrain:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
 const art=[],assets={}, ready=[]
 let width,height,r0,r,ox,oy,st,ct,small,pixel,minZoom,marked=null,frame,hit=[],landmarks=[],worldScale
 const crops=[
@@ -17,14 +17,14 @@ const crops=[
  [[20,30,388,355],[420,44,403,340],[837,28,403,361],[3,431,406,362],[413,421,411,364],[828,415,420,380],[5,807,401,394],[418,830,404,370],[829,821,417,386]],
  [[5,41,400,344],[418,30,408,354],[834,15,420,382],[2,413,411,389],[416,417,410,391],[830,417,422,391],[8,843,399,373],[414,828,410,390],[830,831,422,385]]
 ]
-;['paradise','east','new','blue','sea','air','northern','southern'].forEach((name,i)=>{
+;['paradise','east','new','blue','sea','air','northern','southern','land','shores'].forEach((name,i)=>{
  const im=new Image();assets[name]=im
  ready.push(new Promise(resolve=>{
-  im.onload=()=>{if(i!==4)crops[i].forEach(([x,y,w,h],k)=>{
+  im.onload=()=>{if(crops[i])crops[i].forEach(([x,y,w,h],k)=>{
    const c=surface(w,h),p=c.getContext('2d');p.drawImage(im,x,y,w,h,0,0,w,h);art[9*i+k]=c
   });redraw();resolve()};im.onerror=resolve
  }))
- im.src='images/'+name+(i===4?'.jpg':'.webp')
+ im.src='images/'+name+(i===4?'.jpg':i===9?'.png':'.webp')
 })
 const islets=[]
 for(let roll=random(741),i=0;i<300;i++){
@@ -81,6 +81,145 @@ function glow(x,y,w,h,stops){
  for(let i=0;i<stops.length;i++)g.addColorStop(i/(stops.length-1),stops[i])
  ctx.fillStyle=g;ctx.fillRect(-1,-1,2,2);ctx.restore()
 }
+// The relief and the lower-resolution selection map share the same projection.
+// The left edge of both charts runs through Reverse Mountain at longitude -122.
+const landKeys=["","rubeck","swallow","minion","spider","notice","flevance","lvneel","kuen","shells","orange","kumate","foosha","syrup","arlong","cozia","oykot","loguetown","sixis","shimotsuki","ilusia","kano","toroa","las-camp","ohara","briss","centaurea","baterilla","sorbet","black-drum","torino","karate","whisky","garden","drum","alabasta","jaya","long-ring","sabaody","punk","dressrosa","cake","wano","egghead","elbaf","hachinosu","mainland"]
+const countrySet=new Set(landKeys.slice(1,-1))
+let shorePixels,renderTerrain
+function chartPixels(img){
+ const c=surface(img.width,img.height),p=c.getContext('2d',{willReadFrequently:true})
+ p.drawImage(img,0,0)
+ return p.getImageData(0,0,c.width,c.height).data
+}
+function terrainKey(lon,lat){
+ if(!settings.terrain||!assets.land.naturalWidth||!assets.shores.naturalWidth)return ''
+ if(!shorePixels)shorePixels=chartPixels(assets.shores)
+ const x=Math.floor((lon+482)/360*1024)&1023,y=clamp(Math.floor((90-lat)/180*512),0,511)
+ return landKeys[shorePixels[(y*1024+x)*4]]||''
+}
+function landAt(x,y){
+ if(!settings.terrain||(x-ox)**2+(y-oy)**2>=r*r)return ''
+ const geo=unproject(x,y),id=terrainKey(geo.lon,geo.lat)
+ return byId[id]?id:''
+}
+function hardwareTerrain(img){
+ if(typeof WebGLRenderingContext==='undefined')return null
+ const layer=surface(2,2)
+ const gpu=layer.getContext('webgl',{alpha:true,antialias:false,depth:false,stencil:false})
+ if(!gpu||gpu.getParameter(gpu.MAX_TEXTURE_SIZE)<img.width)return null
+ const program=gpu.createProgram()
+ function shader(kind,code){
+  const sh=gpu.createShader(kind)
+  gpu.shaderSource(sh,code);gpu.compileShader(sh)
+  if(!gpu.getShaderParameter(sh,gpu.COMPILE_STATUS))throw Error(gpu.getShaderInfoLog(sh))
+  gpu.attachShader(program,sh);gpu.deleteShader(sh)
+ }
+ shader(gpu.VERTEX_SHADER,`
+  attribute vec2 corner;
+  void main(){ gl_Position=vec4(corner,0.,1.); }
+ `)
+ shader(gpu.FRAGMENT_SHADER,`
+  precision highp float;
+  uniform sampler2D land;
+  uniform vec3 center;
+  uniform vec3 rotation;
+  void main(){
+    vec2 plane=(gl_FragCoord.xy-center.xy)/center.z;
+    float depth=1.-dot(plane,plane);
+    float z=sqrt(max(0.,depth));
+    float y=clamp(plane.y*rotation.y+z*rotation.x,-1.,1.);
+    float lng=atan(plane.x,z*rotation.y-plane.y*rotation.x);
+    vec2 uv=vec2(lng*0.1591549431+rotation.z,0.5-asin(y)*0.3183098862);
+    gl_FragColor=texture2D(land,uv)*smoothstep(0.0,0.006,depth);
+  }
+ `)
+ gpu.linkProgram(program)
+ if(!gpu.getProgramParameter(program,gpu.LINK_STATUS))return null
+ gpu.useProgram(program)
+ gpu.bindBuffer(gpu.ARRAY_BUFFER,gpu.createBuffer())
+ gpu.bufferData(gpu.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gpu.STATIC_DRAW)
+ const pos=gpu.getAttribLocation(program,'corner')
+ gpu.enableVertexAttribArray(pos);gpu.vertexAttribPointer(pos,2,gpu.FLOAT,false,0,0)
+ const center=gpu.getUniformLocation(program,'center'),rotation=gpu.getUniformLocation(program,'rotation')
+ gpu.bindTexture(gpu.TEXTURE_2D,gpu.createTexture())
+ gpu.pixelStorei(gpu.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true)
+ gpu.texImage2D(gpu.TEXTURE_2D,0,gpu.RGBA,gpu.RGBA,gpu.UNSIGNED_BYTE,img)
+ gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_WRAP_S,gpu.REPEAT)
+ gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_WRAP_T,gpu.CLAMP_TO_EDGE)
+ gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_MIN_FILTER,gpu.LINEAR_MIPMAP_LINEAR)
+ gpu.texParameteri(gpu.TEXTURE_2D,gpu.TEXTURE_MAG_FILTER,gpu.LINEAR)
+ gpu.generateMipmap(gpu.TEXTURE_2D)
+ if(gpu.getError()!==gpu.NO_ERROR)return null
+ layer.addEventListener('webglcontextlost',e=>{e.preventDefault();renderTerrain=null;redraw()})
+ return ()=>{
+  const scale=min(pixel,1.5)
+  const w=Math.round(width*scale),h=Math.round(height*scale)
+  if(layer.width!==w||layer.height!==h){
+    layer.width=w;layer.height=h;gpu.viewport(0,0,w,h)
+  }
+  gpu.uniform3f(center,ox*scale,h-oy*scale,r*scale)
+  gpu.uniform3f(rotation,st,ct,(map.lon+122)/360)
+  gpu.drawArrays(gpu.TRIANGLES,0,3)
+  ctx.drawImage(layer,0,0,width,height)
+ }
+}
+// Canvas-only renderer for devices without WebGL. Interpolate short spans away
+// from the poles and horizon, where the orthographic projection changes slowly.
+function softwareTerrain(img){
+ const layer=surface(1,1),p=layer.getContext('2d')
+ const rgba=chartPixels(img),src=new Uint32Array(rgba.buffer)
+ let pixels,dest
+ return ()=>{
+  const scale=min(1,Math.sqrt(1450000/(width*height)))
+  const w=Math.round(width*scale),h=Math.round(height*scale)
+  if(layer.width!==w||layer.height!==h){
+   layer.width=w;layer.height=h
+   pixels=p.createImageData(w,h);dest=new Uint32Array(pixels.data.buffer)
+  }
+  dest.fill(0)
+  const radius=r*scale,cx=ox*scale-.5,cy=oy*scale-.5,invr=1/radius,ang=4096/TAU,start=(map.lon+122)*4096/360
+  let u,v,dist
+  for(let y=max(0,Math.ceil(cy-radius));y<min(h,cy+radius);y++){
+   const ty=(cy-y)*invr,sq=1-ty*ty,reach=radius*sqrt(sq)
+   let x=max(0,Math.ceil(cx-reach)),end=min(w,Math.floor(cx+reach)+1)
+   const sample=col=>{
+    const tx=(col-cx)*invr,tz=sqrt(max(0,sq-tx*tx))
+    const s=clamp(ty*ct+tz*st,-1,1)
+    u=start+ang*atan2(tx,tz*ct-ty*st)
+    v=1024-ang*asin(s)
+    dist=min(tz,1-abs(s))
+   }
+   sample(x)
+   while(x<end){
+    const span=min(end-x,dist<.035?1:dist<.16?3:8)
+    const a=u,b=v
+    sample(x+span)
+    let du=u-a
+    if(du>2048)du-=4096
+    if(du< -2048)du+=4096
+    du/=span
+    const dv=(v-b)/span
+    for(let i=0;i<span;i++){
+     const source=(Math.floor(a+du*i)&4095)+4096*clamp(Math.floor(b+dv*i),0,2047)
+     dest[x+y*w+i]=src[source]
+    }
+    x+=span
+   }
+  }
+  p.putImageData(pixels,0,0)
+  ctx.drawImage(layer,0,0,width,height)
+ }
+}
+function drawLand(){
+ if(!settings.terrain||!assets.land.naturalWidth)return
+ if(!renderTerrain){
+  try{renderTerrain=hardwareTerrain(assets.land)}catch{renderTerrain=null}
+  if(!renderTerrain)renderTerrain=softwareTerrain(assets.land)
+ }
+ renderTerrain()
+}
+function hasLand(item){return settings.terrain&&assets.land.naturalWidth&&countrySet.has(item.id)}
+
 let seaPattern
 function ocean(){
  const halo=ctx.createRadialGradient(ox,oy,r-1.7,ox,oy,r+min(125,r*.19))
@@ -232,7 +371,8 @@ function redLine(){
   ctx.restore()
  }
  // Four uphill canals and the channel to Twin Cape at Reverse Mountain.
- for(const [dx,dy] of [[-10,-15],[10,-15],[10,15],[-10,15],[11,0]]){
+ const channels=settings.terrain?[[-14,-19],[13,-19],[12,18],[-12,18],[18,0]]:[[-10,-15],[10,-15],[10,15],[-10,15],[11,0]]
+ for(const [dx,dy] of channels){
   const point=t=>project(-122+dx*t,dy*t,.007)
   const start=point(0),end=point(1)
   if(max(start.z,end.z)<-.02)continue
@@ -245,8 +385,11 @@ function redLine(){
   }
  }
 }
-const curves={garden:6,drum:-3.2,alabasta:5.4,jaya:2.8,skypiea:-3.8,'long-ring':-3.4,'water-7':2.7,enies:-6,thriller:3.4,sabaody:6,amazon:-4,impel:-3,marineford:1}
+const curves={arlong:9,garden:6,drum:-3.2,alabasta:5.4,jaya:2.8,skypiea:-3.8,'long-ring':-3.4,'water-7':2.7,enies:-6,thriller:3.4,sabaody:6,amazon:-4,impel:-3,marineford:1}
 function voyagePoint(a,b,t){
+ // Follow the channels through the Red Line before turning into open water.
+ if(b.id==='reverse')return project(-122+22*(1-t)-6*pow(1-t,4),33*(1-t),.007*t)
+ if(a.id==='reverse')return project(-122+34*t,5*smooth(.51,1,t),.007*(1-t))
  const dx=wrap(b.lon-a.lon),dy=b.lat-a.lat,len=Math.hypot(dx,dy),bend=(curves[a.id]??(len*.14))*sin(PI*t)
  return project(a.lon+dx*t-dy/len*bend,a.lat+dy*t+dx/len*bend)
 }
@@ -291,11 +434,12 @@ function seaTitle(str,lon,lat,size,opacity,angle=0){
 }
 function regions(){
  ctx.textAlign='center'
- for(let [t,x,y,s,a,angle] of [['gl',.6,13.2,28,.92],['gl',-66,0,26,.73],['new',111,16,27,.75],['east',-12,36,30,.79],['south',-22,-39,29,.8],['west',145,-39,29,.78],['north',146,36,29,.78]])seaTitle(seas[t][lang],x,y,s,a,angle)
+ for(let [t,x,y,s,a,angle] of [['gl',.6,13.2,28,.92],['gl',-66,0,26,.73],['new',111,16,27,.75],['east',-12,36,30,.79],['south',-22,-39,29,.8],['west',145,-39,29,.78],['north',145,32.6,29,.78]])seaTitle(seas[t][lang],x,y,s,a,angle)
 }
 function pond(p){
  let {x,y,w,h,z,id}=p,roll=random(821)
  if(id==='marijoa'||id==='reverse')return
+ if(hasLand(p.item)){glow(x,y+w*.02,w*.60,w*.21,['#172617b5','#152f3000']);return}
  if(id==='skypiea'){glow(x+8,y+w*.13,w*.61,w*.24,['#07264cb6','#07264c00']);return}
  glow(x,y,w*.86,w*.40,['#60f2ff','#1eeadaaf','#03cfd93b','#03aae000'])
  glow(x+w*.05,y+h*.045,w*.52,w*.218,['#022344','#04264b8c','#05214700'])
@@ -312,6 +456,7 @@ function makeIsland(item){
  if(z<.065)return null
  let size=item.size*worldScale*(minor?.89:1)*(1-.38*smooth(1,3.75,map.zoom))*(1-.1*smooth(.77,.3,z))
  if(minor&&map.zoom<.58)return null
+ if(hasLand(item))size*=.85
  let w=size*smooth(0,.3,z),h=w*(id==='drum'||id==='skypiea'?.91:minor?.49:.75)
  if(x<-w||y<-h||x>width+w||y>height+h||w<4)return null
  return {x,y,z,w,h,id,item}
@@ -405,8 +550,9 @@ let hovered=''
 function draw(){
  camera();ctx.clearRect(0,0,width,height);hit=[]
  ocean()
+ drawLand()
  redLine()
- if(settings.islets)for(let it of islets){let p=makeIsland(it);if(p)island(p)}
+ if(settings.islets)for(let it of islets){if(terrainKey(it.lon,it.lat))continue;let p=makeIsland(it);if(p)island(p)}
  if(settings.clouds)weather()
  landmarks=locations.map(makeIsland).filter(Boolean).sort((a,b)=>a.y-b.y)
  if(settings.regions)regions()
