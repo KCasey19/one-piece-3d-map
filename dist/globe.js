@@ -5,7 +5,7 @@ const unit=(a,b,v)=>clamp((v-a)/(b-a),0,1)
 const smooth=(a,b,v)=>{let x=unit(a,b,v);return x*x*(3-2*x)}
 function random(seed){return ()=>{seed=seed*16807%2147483647;return seed/2147483647}}
 function surface(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;return c}
-const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,labels:true,grid:true,regions:true,islets:true,clouds:true}
+const map={lon:0,lat:0,zoom:1,shift:0,lift:0}, settings={route:true,labels:true,belts:true,grid:true,regions:true,islets:true,clouds:true}
 const art=[],assets={}, ready=[]
 let width,height,r0,r,ox,oy,st,ct,small,pixel,minZoom,marked=null,frame,hit=[],landmarks=[],worldScale
 const crops=[
@@ -13,9 +13,11 @@ const crops=[
  [[6,39,401,354],[420,43,391,346],[829,20,418,365],[1,427,406,373],[412,409,418,384],[838,427,409,368],[3,809,417,399],[426,812,390,388],[849,807,401,397]],
  [[8,42,397,351],[423,12,389,376],[847,4,403,391],[12,417,395,382],[414,415,403,387],[843,416,407,382],[6,836,394,367],[410,824,418,389],[840,821,405,384]],
  [[4,52,406,341],[420,24,407,371],[842,57,400,333],[6,446,406,351],[420,455,412,347],[860,430,382,371],[6,846,399,347],[420,848,409,344],[844,838,402,360]],null,
- [[4,16,623,420],[629,22,620,419],[0,446,625,450],[630,446,624,450],[0,914,625,301],[630,916,624,299]]
+ [[4,16,623,420],[629,22,620,419],[0,446,625,450],[630,446,624,450],[0,914,625,301],[630,916,624,299]],
+ [[20,30,388,355],[420,44,403,340],[837,28,403,361],[3,431,406,362],[413,421,411,364],[828,415,420,380],[5,807,401,394],[418,830,404,370],[829,821,417,386]],
+ [[5,41,400,344],[418,30,408,354],[834,15,420,382],[2,413,411,389],[416,417,410,391],[830,417,422,391],[8,843,399,373],[414,828,410,390],[830,831,422,385]]
 ]
-;['paradise','east','new','blue','sea','air'].forEach((name,i)=>{
+;['paradise','east','new','blue','sea','air','northern','southern'].forEach((name,i)=>{
  const im=new Image();assets[name]=im
  ready.push(new Promise(resolve=>{
   im.onload=()=>{if(i!==4)crops[i].forEach(([x,y,w,h],k)=>{
@@ -27,13 +29,13 @@ const crops=[
 const islets=[]
 for(let roll=random(741),i=0;i<300;i++){
  const lon=roll()*360-180,lat=asin(roll()*2-1)/D
- if(abs(wrap(lon-58))%180<4||locations.some(p=>Math.hypot(wrap(lon-p.lon)*cos(lat*D),lat-p.lat)<(p.size/34+2)))continue
+ if(abs(sin((lon-58)*D)*cos(lat*D))<.165||abs(abs(lat)-24.5)<4.5||locations.some(p=>Math.hypot(wrap(lon-p.lon)*cos(lat*D),lat-p.lat)<(p.size/34+2)))continue
  islets.push({lon,lat,size:roll()*31+14,art:[31,31,31,27,33,35,2,31][i%8],minor:true})
 }
 function resize(){
  width=innerWidth;height=innerHeight;small=width<=720;pixel=min(devicePixelRatio||1,2)
  for(const c of [canvas,skyCanvas]){c.width=width*pixel;c.height=height*pixel;c.getContext('2d').setTransform(pixel,0,0,pixel,0,0)}
- r0=small?max(width*.92,height*.81):clamp(width*.798,height*1.04,height*1.31)
+ r0=small?max(width*.92,height*.81):clamp(width*.648,height*.99,height*1.085)
  minZoom=.404*min(width,height)/r0
  map.zoom=max(minZoom,map.zoom)
  drawSky();redraw()
@@ -51,9 +53,9 @@ function drawSky(){
 }
 function camera(){
  r=r0*map.zoom
- const k=smooth(minZoom,1,map.zoom),center=height*mix(.527,small?.535:.555,k)-map.lift
+ const k=smooth(minZoom,1,map.zoom),center=height*mix(.527,small?.51:.492,k)-map.lift
  ox=width*.5+map.shift
- const offset=clamp(r0-height*(small?.34:.412),0,r*.74)*k
+ const offset=clamp(r0-height*(small?.31:.355),0,r*.74)*k
  oy=center+offset
  const lat=clamp(map.lat*D-asin(offset/r),-PI/2,PI/2)
  st=sin(lat);ct=cos(lat)
@@ -103,12 +105,52 @@ function ocean(){
   for(let lon=-180;lon<180;lon+=10)pathLine(lat=>project(lon,lat),-90,90,1.25)
   ctx.lineWidth=1;ctx.strokeStyle='#97e4fa31';ctx.stroke()
  }
- for(const lat of [-28,-21,21,28]){
-   ctx.beginPath();pathLine(lon=>project(lon,lat),-180,180,1)
-   ctx.lineWidth=max(4,r*.021);ctx.strokeStyle='#33efdc0b';ctx.stroke()
-   ctx.lineWidth=1;ctx.strokeStyle='#98ffe540';ctx.setLineDash([9,7]);ctx.stroke();ctx.setLineDash([])
- }
+ if(settings.belts){calmBand(1);calmBand(-1)}
  ctx.restore()
+}
+
+// Fill visible strips between the two parallels. Clipping each short section at
+// the limb keeps the belts continuous while rotating across the date line.
+function calmBand(sign){
+ const south=sign===1?21:-28,north=south+7
+ function band(lo,hi,tint){
+  ctx.beginPath()
+  let a=project(map.lon-180,lo),b=project(map.lon-180,hi)
+  for(let j=1;j<=480;j++){
+   const lon=map.lon-180+j*.75,c=project(lon,lo),d=project(lon,hi)
+   if(max(a.z,b.z,c.z,d.z)>0){
+    const points=[a,b,d,c]
+    let prev=c,first=true
+    function vertex(x,y){
+     if(first)ctx.moveTo(x,y)
+     else ctx.lineTo(x,y)
+     first=false
+    }
+    for(const v of points){
+     if((prev.z>0)!==(v.z>0)){
+      const f=prev.z/(prev.z-v.z)
+      vertex(mix(prev.x,v.x,f),mix(prev.y,v.y,f))
+     }
+     if(v.z>0)vertex(v.x,v.y)
+     prev=v
+    }
+    ctx.closePath()
+   }
+   a=c;b=d
+  }
+  ctx.fillStyle=tint;ctx.fill()
+ }
+ band(south,north,'#04c9bd91')
+ for(const lat of [south,north]){
+  const delta=lat===north?-.35:.35
+  ctx.beginPath();pathLine(lon=>project(lon+map.lon,lat),-180,180,.75)
+  ctx.strokeStyle='#003f55c4';ctx.lineWidth=clamp(r*.005,2,6);ctx.stroke()
+  ctx.strokeStyle='#83ffe6';ctx.lineWidth=clamp(r*.0019,1,2.1);ctx.stroke()
+  if(r>420){
+   ctx.beginPath();pathLine(lon=>project(lon+map.lon,lat+delta),-180,180,.75)
+   ctx.lineWidth=clamp(r*.001,.6,1.4);ctx.strokeStyle='#91ffe9a6';ctx.stroke()
+  }
+ }
 }
 
 const cloudBanks=[]
@@ -141,48 +183,65 @@ function pathLine(fn,a,b,inc){
   last=p.z>0
  }
 }
-const ridge=[]
-for(let i=0,roll=random(7287);i<=720;i++){
- let a=i*.5,v=(2.4+.54*sin(2*a)+.4*cos(.5*a)+roll()*.28),c=.5*sin(a*.48)+.39*cos(a*.23)
- ridge.push([a,c,v,roll(),roll(),roll()])
-}
-
+// Offset across a great circle, so the continent keeps its breadth at both poles.
 const mesas=[]
-for(let i=0,roll=random(1871);i<360;i+=1.32){
- let lon=i<180?58:-122,lat=i<180?i-90:270-i
- const w=.087+roll()*.039,off=roll()-.5
- mesas.push({lon:lon+off/max(.03,cos(lat*D))*1.63,lat,w,h:w*(.56+.17*roll()),image:45+(roll()>.56?0:1),flip:roll()>.5?-1:1})
+function onRidge(deg,offset){
+ const a=deg*D,b=offset*D
+ return {lon:wrap(58+atan2(sin(b),cos(a)*cos(b))/D),lat:asin(sin(a)*cos(b))/D}
+}
+for(let i=0,roll=random(1871);i<360;i+=1.95){
+ const middle=.57*sin(i*.42)+.41*cos(i*.16)
+ const extent=4.5+.6*sin(i*.31)+.62*cos(i*.44)+roll()*.84+2.1*(1-smooth(0,18,abs(i-180)))
+ for(const side of (abs(i-180)<19?[-1,-.49,0,.49,1]:[-1,0,1])){
+  const next=i+roll()*1.05,off=middle+side*extent+(roll()-.5)*.85
+  const w=.112+roll()*.048
+  mesas.push({...onRidge(next,off),w,h:w*(.64+.14*roll()),image:45+(roll()>.5?0:1),flip:roll()>.5?-1:1,side})
+ }
 }
 function redLine(){
- if(art[45]){
-  const faces=mesas.map(m=>({...project(m.lon,m.lat,.009),m})).filter(p=>p.z>-.032&&p.x>=-r*.09&&p.x<=width+r*.09&&p.y>=-r*.08&&p.y<=height+r*.08).sort((a,b)=>a.y-b.y)
-  for(let {x,y,m,z} of faces)if(z>.28)glow(x,y,r*m.w*.69,r*m.w*.41,['#1df7f78a','#19cabf3b','#05daed00'])
-  for(let {x,y,m,z} of faces){
-   const w=r*m.w*(.6+.4*smooth(.04,.68,z)),h=r*m.h*(.49+.51*smooth(.03,.52,z))
-   ctx.save();ctx.translate(x,y);ctx.scale(m.flip,1)
-   ctx.drawImage(art[m.image],-w/2,-h*.55,w,h)
-   ctx.restore()
-  }
-  return
+ // Project the underlying plateau at its real width, including near the limb.
+ ctx.save()
+ ctx.beginPath();ctx.arc(ox,oy,r,0,TAU);ctx.clip()
+ ctx.beginPath()
+ function edge(a,offset){
+  const pt=onRidge(a,offset)
+  return project(pt.lon,pt.lat)
  }
-
- // The ridge crosses both poles. Project the coastline, cliffs, and plateau independently.
- const arr=ridge.map(([a,c,v,u,f,o])=>{
-   let ll=a<=180?58:-122,b=a<=180?a-90:270-a,k=1/max(.03,cos(b*D))
-   let p=(x,h=0)=>project(ll+x*k,b,h)
-   return {geo:[p(c-v-.76),p(c-v),p(c-v*.94,.013+u*.008),p(c-v*.57,.021+o*.012),p(c+v*.56,.019+u*.012),p(c+v*.94,.014+f*.007),p(c+v),p(c+v+.7)],u,f,o}
- })
- const face=['#41dfe45c','#883327','#c35c34','#cf693b','#ac4329','#672327','#49f3f751']
- const visible=arr.slice(1).map((p,i)=>[p,arr[i]]).filter(([p])=>p.geo[3].z>0).sort((a,b)=>a[0].geo[3].z-b[0].geo[3].z)
- for(let [{geo:v,u,f},{geo:w}] of visible){
-  if(v.every(p=>p.x<0||p.y<0||p.x>width||p.y>height))continue
-  let a=v[1].z>w[1].z
-  let left=v[2].z>v[5].z
-  for(let i of left?[6,5,4,3,2,0,1]:[0,1,2,3,4,6,5]){
-   ctx.beginPath();ctx.moveTo(v[i].x,v[i].y)
-   for(let p of [v[i+1],w[i+1],w[i]])ctx.lineTo(p.x,p.y)
-   ctx.closePath();ctx.strokeStyle=ctx.fillStyle=face[i];ctx.lineWidth=.7;ctx.fill();ctx.stroke()
-   if(i>0&&i<6){ctx.fillStyle=(i%2?u:f)>.52?'#ffd77b3a':'#29061c38';ctx.fill()}
+ let a=edge(0,-4.8),b=edge(0,4.8)
+ for(let i=1;i<=360;i++){
+  const c=edge(i,-4.8),d=edge(i,4.8)
+  if(min(a.z,b.z,c.z,d.z)>.015){
+   ctx.moveTo(a.x,a.y);ctx.lineTo(c.x,c.y);ctx.lineTo(d.x,d.y);ctx.lineTo(b.x,b.y);ctx.closePath()
+  }
+  a=c;b=d
+ }
+ ctx.fillStyle='#963e2a';ctx.fill()
+ ctx.restore()
+ if(!art[45])return
+ const visible=[]
+ for(const m of mesas){
+  const p=project(m.lon,m.lat,.006)
+  if(p.z>-.024&&p.x>-r*.1&&p.x<width+r*.1&&p.y>-r*.09&&p.y<height+r*.09)visible.push({...p,m})
+ }
+ visible.sort((a,b)=>a.y-b.y)
+ for(let {x,y,m,z} of visible)if(m.side&&z>.25)glow(x,y,r*m.w*.69,r*m.w*.44,['#1df7f787','#19cabf24','#05daed00'])
+ for(let {x,y,m,z} of visible){
+  const w=r*m.w*(.60+.4*smooth(.04,.68,z)),h=r*m.h*(.55+.45*smooth(.03,.52,z))
+  ctx.save();ctx.translate(x,y);ctx.scale(m.flip,1)
+  ctx.drawImage(art[m.image],-w/2,-h*.55,w,h)
+  ctx.restore()
+ }
+ // Four uphill canals and the channel to Twin Cape at Reverse Mountain.
+ for(const [dx,dy] of [[-10,-15],[10,-15],[10,15],[-10,15],[11,0]]){
+  const point=t=>project(-122+dx*t,dy*t,.007)
+  const start=point(0),end=point(1)
+  if(max(start.z,end.z)<-.02)continue
+  ctx.beginPath();pathLine(point,0,1,.025)
+  ctx.lineCap='round'
+  for(const [n,c] of [[.014,'#7d3329'],[.0115,'#65dbe2'],[.008,'#126998']]){
+   const gradient=ctx.createLinearGradient(start.x,start.y,end.x,end.y)
+   gradient.addColorStop(0,c);gradient.addColorStop(.77,c);gradient.addColorStop(1,c+'00')
+   ctx.strokeStyle=gradient;ctx.lineWidth=max(.8,n*r);ctx.stroke()
   }
  }
 }
@@ -196,7 +255,7 @@ function voyage(){
  ctx.save();ctx.beginPath()
  for(let i=1;i<route.length;i++){
   const a=route[i-1],b=route[i]
-  pathLine(t=>voyagePoint(a,b,t),0,1,1/68)
+  pathLine(t=>{const p=voyagePoint(a,b,t);p.z-=.12;return p},0,1,1/68)
  }
  const dash=clamp(7*worldScale,3,8);ctx.setLineDash([dash,dash]);ctx.lineCap='round'
  ctx.lineWidth=4;ctx.strokeStyle='#3e251669';ctx.stroke()
@@ -204,18 +263,25 @@ function voyage(){
  ctx.restore()
  shipPoint=voyagePoint(byId.alabasta,byId.jaya,.46)
 }
+function localFont(serif){
+ if(lang===0)return serif?'Cinzel, Georgia, serif':'Inter, sans-serif'
+ const face=serif?'Serif':'Sans',locale=lang===1?'TC':'JP'
+ return (serif?'Cinzel':'Inter')+', "Noto '+face+' CJK '+locale+'", "Noto '+face+' '+locale+'", '+(serif?'serif':'sans-serif')
+}
 function seaTitle(str,lon,lat,size,opacity,angle=0){
  let {x,y,z}=project(lon,lat)
  const alpha=smooth(.23,.41,z)*smooth(.33,.61,worldScale)*(1-smooth(1.52,2.4,worldScale))
- if(!alpha||x<0||x>width)return
+ if(!alpha||x<0||x>width||y<90||y>height-18)return
  const fontSize=clamp(size*worldScale,small?14:16,size*1.35)
  const gap=fontSize*(lang===0?.34:.5)
  ctx.save();ctx.globalAlpha=opacity*alpha
  ctx.translate(x,y);ctx.rotate(angle)
- ctx.font='700 '+fontSize+'px Cinzel, Georgia, serif';ctx.fillStyle='#cbedfa';ctx.textBaseline='middle'
+ ctx.font='700 '+fontSize+'px '+localFont(true);ctx.fillStyle='#cbedfa';ctx.textBaseline='middle'
  ctx.shadowColor='#01223b';ctx.shadowBlur=7;ctx.shadowOffsetY=2
  const title=[...str.toUpperCase()]
  let len=title.reduce((n,l)=>n+ctx.measureText(l).width,0)+gap*(title.length-1)
+ const bounds={x:x-len*.5-5,y:y-fontSize*.6,w:len+10,h:fontSize*1.25}
+ if(bounds.x<0||bounds.x+bounds.w>width||landmarks.some(p=>intersection(bounds,{x:p.x-p.w/2,y:p.y-p.h*.77,w:p.w,h:p.h+27}))){ctx.restore();return}
  let x0=-len/2
  for(let l of title){
   let s=ctx.measureText(l).width
@@ -225,10 +291,11 @@ function seaTitle(str,lon,lat,size,opacity,angle=0){
 }
 function regions(){
  ctx.textAlign='center'
- for(let [t,x,y,s,a,angle] of [['gl',.6,18,28,.85],['gl',-66,0,26,.73],['new',111,16,27,.75],['east',-9,35,30,.79],['south',-22,-39,29,.8],['west',140,-42,29,.78],['north',138,39,29,.78],['belt',-16,-24,18,.7],['belt',69,24,18,.7],['belt',-87,24,18,.7],['red',58,39,19,.78,-PI/2]])seaTitle(seas[t][lang],x,y,s,a,angle)
+ for(let [t,x,y,s,a,angle] of [['gl',.6,13.2,28,.92],['gl',-66,0,26,.73],['new',111,16,27,.75],['east',-12,36,30,.79],['south',-22,-39,29,.8],['west',145,-39,29,.78],['north',146,36,29,.78]])seaTitle(seas[t][lang],x,y,s,a,angle)
 }
 function pond(p){
  let {x,y,w,h,z,id}=p,roll=random(821)
+ if(id==='marijoa'||id==='reverse')return
  if(id==='skypiea'){glow(x+8,y+w*.13,w*.61,w*.24,['#07264cb6','#07264c00']);return}
  glow(x,y,w*.86,w*.40,['#60f2ff','#1eeadaaf','#03cfd93b','#03aae000'])
  glow(x+w*.05,y+h*.045,w*.52,w*.218,['#022344','#04264b8c','#05214700'])
@@ -242,7 +309,7 @@ function pond(p){
 }
 function makeIsland(item){
  let {x,y,z}=project(item.lon,item.lat),{id,minor}=item
- if(z<.045)return null
+ if(z<.065)return null
  let size=item.size*worldScale*(minor?.89:1)*(1-.38*smooth(1,3.75,map.zoom))*(1-.1*smooth(.77,.3,z))
  if(minor&&map.zoom<.58)return null
  let w=size*smooth(0,.3,z),h=w*(id==='drum'||id==='skypiea'?.91:minor?.49:.75)
@@ -258,15 +325,75 @@ function island(p){
  ctx.globalAlpha=1
 }
 function intersection(a,b){return a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h}
+// Fit type to the projected tangent, with the island names taking priority.
+function territoryNames(occupied){
+ const blocked=occupied.concat(landmarks.map(p=>({x:p.x-p.w*.5,y:p.y-p.h*.78,w:p.w,h:p.h})))
+ const artSize=clamp(worldScale*23,12,25)
+ const margin=small?123:89
+ const title=(key,at,angle,fs)=>{
+  const {x,y,z}=at
+  if(z<.145||x<0||x>width||y<margin||y>height-21)return false
+  ctx.font='700 '+fs+'px '+localFont(true)
+  const letters=[...seas[key][lang].toUpperCase()]
+  const sizes=letters.map(l=>ctx.measureText(l).width)
+  const gap=fs*(lang===0?.22:.35)
+  const len=sizes.reduce((a,b)=>a+b)+gap*(letters.length-1)
+  const a=abs(cos(angle)),b=abs(sin(angle)),w=a*len+b*fs+15,h=b*len+a*fs+8
+  const box={x:x-w*.5,y:y-h*.5,w,h}
+  if(box.x<6||box.x+w>width-6||box.y<margin-10||box.y+h>height-12)return false
+  if(box.y+h>height-355&&box.x+w>width-(small?66:97))return false
+  if(box.y+h>height-90&&box.x<(small?243:290))return false
+  if(box.y+h>height-57&&width>1070&&abs(width/2-x)<w/2+160)return false
+  if(blocked.some(p=>intersection(box,p)))return false
+  ctx.save()
+  ctx.translate(x,y);ctx.rotate(angle);ctx.textBaseline='middle';ctx.textAlign='center'
+  ctx.lineJoin='round';ctx.lineWidth=2.4
+  const sea=key==='belt'
+  ctx.strokeStyle=sea?'#003d4f94':'#501916a8'
+  ctx.shadowBlur=5;ctx.shadowColor=sea?'#003249':'#391320';ctx.shadowOffsetY=1
+  ctx.fillStyle=sea?'#e4fff7':'#fff0c4'
+  let left=-len*.5
+  for(let i=0;i<letters.length;i++){
+    const u=left+sizes[i]/2
+    ctx.save();ctx.translate(u,sea?-st*u*u/(2*r*.92):0);ctx.rotate(sea?-st*u/(r*.92):0)
+    ctx.strokeText(letters[i],0,0);ctx.fillText(letters[i],0,0);ctx.restore()
+    left+=sizes[i]+gap
+  }
+  ctx.restore();blocked.push(box)
+  return true
+ }
+ if(settings.belts&&r>142){
+  for(const lat of [24.5,-24.5]){
+   // Try neighboring longitudes when a place or the Red Line blocks the middle.
+   for(let n=0;n<61;n++){
+    const lon=map.lon+(n%2===0?1:-1)*Math.ceil(n/2)
+    if(abs(sin((lon-58)*D)*cos(lat*D))<.16+70/r)continue
+    const p=project(lon,lat),next=project(lon+.05,lat)
+    const angle=atan2(next.y-p.y,next.x-p.x)
+    if(abs(angle)>1.1||p.z<.17)continue
+    if(title('belt',p,angle,artSize))break
+   }
+  }
+ }
+ if(r>280)for(let lon of [58,-122]){
+  for(const lat of [-16,19,-33,34,46,-47,57,-58,66,-66]){
+    const p=project(lon,lat,.01),q=project(lon,lat+1,.01)
+    if(p.z<.31)continue
+    let angle=atan2(q.y-p.y,q.x-p.x)
+    if(title('red',p,angle,artSize))break
+  }
+ }
+}
+
 function label(p,occupied,images){
  const {x,y,w,h,z,item,id}=p,active=marked===id,over=hovered===id
  const text=item.names[lang],s=clamp(16*pow(worldScale,.29),small?12:13,21)+(over||active?1:0)
- ctx.font='600 '+s+'px Inter, sans-serif'
+ ctx.font='600 '+s+'px '+localFont(false)
  const l=ctx.measureText(text).width,f=clamp(x,l*.5+14,width-l*.5-14)
  let ly=y+.22*h+s*.81+4
  const box={x:f-l*.5-9,y:ly-s*.74,w:l+18,h:s*1.56}
  if(x<0||x>width||y<0||y>height||(!active&&!over&&x>width-(small?61:93)&&ly>height-370))return
- if(!active&&!over&&(z<.23||w<39||occupied.some(q=>intersection(box,q))||images.some(q=>q.id!==id&&intersection(box,q))))return
+ if(!active&&!over&&(z<.26||w<39||occupied.some(q=>intersection(box,q))||images.some(q=>q.id!==id&&intersection(box,q))))return
  if(!active&&!over&&(ly<92||ly>height-20))return
  ctx.save();ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineJoin='round'
  ctx.shadowColor='#001124';ctx.shadowBlur=7;ctx.shadowOffsetY=2
@@ -281,8 +408,8 @@ function draw(){
  redLine()
  if(settings.islets)for(let it of islets){let p=makeIsland(it);if(p)island(p)}
  if(settings.clouds)weather()
- if(settings.regions)regions()
  landmarks=locations.map(makeIsland).filter(Boolean).sort((a,b)=>a.y-b.y)
+ if(settings.regions)regions()
  for(let p of landmarks)pond(p)
  if(settings.route)voyage()
  const images=[]
@@ -310,5 +437,6 @@ function draw(){
  const v=ctx.createLinearGradient(0,height*.76,0,height)
  v.addColorStop(0,'#01112200');v.addColorStop(1,'#010d209e')
  ctx.fillStyle=v;ctx.fillRect(0,height*.76,width,height*.25)
+ if(settings.regions)territoryNames(occupied)
 }
 

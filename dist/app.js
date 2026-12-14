@@ -26,14 +26,14 @@ const words={
   subtitle:['World Atlas','世界地圖','世界地図'],query:['Search islands, seas, and more…','搜尋島嶼、海域與地點…','島や海域、地名を検索…'],
   bookmarks:['Saved places','已儲存的地點','保存した場所'],brand:['Reset view','重設地圖','初期表示に戻す'],help:['Atlas guide','地圖指南','地図ガイド'],clear:['Clear search','清除搜尋','検索をクリア'],
   language:['Language','語言','言語'],north:['View full globe','查看全球','地球全体を表示'],home:['Recenter map','回到初始位置','初期位置に戻す'],layers:['Map layers','地圖圖層','地図のレイヤー'],
-  plus:['Zoom in','放大','拡大'],minus:['Zoom out','縮小','縮小'],route:['Straw Hat Route','草帽一行人航線','麦わらの一味の航路'],labels:['Place names','地名','地名'],grid:['Map grid','經緯網','緯度・経度'],regions:['Sea names','海域名稱','海域名'],clouds:['Clouds','雲層','雲'],islets:['Small islets','小島','小さな島々'],
+  plus:['Zoom in','放大','拡大'],minus:['Zoom out','縮小','縮小'],route:['Straw Hat Route','草帽一行人航線','麦わらの一味の航路'],labels:['Place names','地名','地名'],belts:seas.belt,grid:['Map grid','經緯網','緯度・経度'],regions:['Sea names','海域名稱','海域名'],clouds:['Clouds','雲層','雲'],islets:['Small islets','小島','小さな島々'],
   close:['Close','關閉','閉じる'],save:['Save','儲存','保存'],saved:['Saved','已儲存','保存済み'],copy:['Copy link','複製連結','リンクをコピー'],copied:['Link copied','連結已複製','コピーしました'],
   prev:['Previous stop','上一站','前の場所'],next:['Next stop','下一站','次の場所'],none:['No places found. Try another name or sea.','找不到地點，請試試其他名稱或海域。','見つかりません。別の地名や海域名でお試しください。'],
   empty:['Select an island and tap Save to keep it here.','選取島嶼並按下「儲存」，即可在這裡找到它。','島を選んで「保存」を押すと、ここに表示されます。'],
   find:['Explore locations','探索地點','場所を探す'],results:['Search results','搜尋結果','検索結果'],atlas:['Interactive globe','互動式地球儀','3D地球儀'],
   drag:['Drag to rotate','拖曳旋轉','ドラッグで回転'],wheel:['Scroll to zoom','捲動縮放','スクロールで拡大・縮小']
 }
-const t=k=>words[k][lang],nameOf=p=>p.names[lang],area=p=>seas[p.zone][lang],panel=$('#panel'),q=$('#query'),searchMenu=$('#searchMenu')
+const t=k=>words[k][lang],nameOf=p=>p.names[lang],area=p=>(p.island?p.island[lang]+' · ':'')+seas[p.zone][lang],panel=$('#panel'),q=$('#query'),searchMenu=$('#searchMenu')
 let mode='',results=[],cursor=-1,flyId=0,notice
 const btnClose='<button class="icon" data-action="close">'+icon('close',19)+'</button>'
 function labelButton(e,s){e.setAttribute('aria-label',s);e.title=s}
@@ -72,12 +72,30 @@ function popup(key){
 function queryClear(){$('#clear').hidden=!q.value;$('kbd').hidden=!!q.value}
 function thumbnail(p,css='thumb'){
  if(!art[p.art])return '<span class="'+css+'"></span>'
- return '<img alt="" class="'+css+'" src="'+(p.img??=art[p.art].toDataURL('image/webp',.88))+'">'
+ if(css==='thumb'&&!p.preview){
+  const c=surface(112,100)
+  c.getContext('2d').drawImage(art[p.art],0,0,112,100)
+  p.preview=c.toDataURL('image/webp',.86)
+ }
+ const src=css==='thumb'?p.preview:(p.img??=art[p.art].toDataURL('image/webp',.88))
+ return '<img alt="" class="'+css+'" src="'+src+'">'
 }
 function row(p,idx){
  return '<button class="result" data-id="'+p.id+'">'+(idx==null?'':'<span class="step">'+(idx+1)+'</span>')+thumbnail(p)+'<span>'+nameOf(p)+'<small>'+area(p)+'</small></span></button>'
 }
 function normalize(s){return s.toLowerCase().normalize('NFKC').replace(/[\s\-・.,’']/g,'')}
+const regionViews={
+ belt:[0,0,1],red:[-122,0,1],east:[-39,44,.82],north:[153,47,.83],south:[-46,-46,.8],west:[154,-45,.79]
+}
+function viewRegion(key){
+ const [lon,lat,zoom]=regionViews[key]
+ dismiss();closePanel(false);hideHint()
+ if(key==='belt'&&!settings.belts)toggle('belts')
+ fly(lon,lat,small&&key==='red'?.84:zoom)
+}
+function regionButton(key){
+ return '<button class="jump" data-region="'+key+'">'+icon('globe',16)+seas[key][lang]+'</button>'
+}
 function search(){
  dismiss('searchMenu');queryClear()
  const word=normalize(q.value)
@@ -86,12 +104,18 @@ function search(){
   return {p,score:names.startsWith(word)?4:names.includes(word)?3:aliases.includes(word)?2:region.includes(word)?1:0}
  }).filter(v=>v.score).sort((a,b)=>b.score-a.score).map(v=>v.p)
  cursor=-1
+ const zones=Object.keys(regionViews).filter(k=>!word||seas[k].some(n=>normalize(n).includes(word)))
+ const links=zones.length?'<div class="quick">'+zones.map(regionButton).join('')+'</div>':''
+ const first=zones.find(k=>seas[k].some(name=>normalize(name)===word))
+ searchMenu.dataset.first=first||(!results.length&&zones[0])||''
  q.setAttribute('aria-expanded','true')
- searchMenu.innerHTML='<div class="kicker">'+(word?t('results'):t('find'))+' · '+results.length+'</div>'+(results.map(p=>row(p)).join('')||'<p class="empty">'+t('none')+'</p>')
+ searchMenu.innerHTML=links+'<div class="kicker">'+(word?t('results'):t('find'))+' · '+results.length+'</div>'+(results.map(p=>row(p)).join('')||'<p class="empty">'+t('none')+'</p>')
  searchMenu.scrollTop=0;searchMenu.hidden=false
 }
 q.oninput=search;q.onfocus=search;q.onclick=()=>{if(searchMenu.hidden)search()}
 q.onkeydown=e=>{
+ if(e.isComposing)return
+ if(e.key==='Enter'&&cursor<0&&searchMenu.dataset.first){viewRegion(searchMenu.dataset.first);return}
  if(e.key==='Enter'&&results.length){choose(results[max(0,cursor)]);return}
  if(['ArrowDown','ArrowUp'].includes(e.key)&&results.length){
   e.preventDefault();cursor=(cursor+(e.key==='ArrowDown'?1:cursor<0?0:-1)+results.length)%results.length
@@ -172,6 +196,7 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button')
  if(!b)return
  const d=b.dataset
+ if(d.region){viewRegion(d.region);return}
  if(d.lang!=null){lang=Number(d.lang);write('lang',lang);dismiss();translate();return}
  if(d.layer){toggle(d.layer);return}
  if(d.id){choose(byId[d.id]);return}
@@ -196,7 +221,7 @@ document.addEventListener('click',e=>{
 
 function reset(){dismiss();closePanel(false);fly(0,0,1)}
 function syncZoom(){$('#plus').disabled=map.zoom>=4;$('#minus').disabled=map.zoom<=minZoom+.0001}
-function snap(){map.lat=clamp(map.lat,-88+asin((oy-(height*mix(.527,small?.535:.555,smooth(minZoom,1,map.zoom))-map.lift))/r)/D,88);map.lon=wrap(map.lon)}
+function snap(){map.lat=clamp(map.lat,-88+asin((oy-(height*mix(.527,small?.51:.492,smooth(minZoom,1,map.zoom))-map.lift))/r)/D,88);map.lon=wrap(map.lon)}
 function zoomBy(f,x,y){
  stopFly();camera()
  let focus=x!=null&&Math.hypot(x-ox,y-oy)<r*.98

@@ -151,3 +151,10 @@ p{font-size:1rem;line-height:1.6;color:#d1deea;margin:12px 0;user-select:text}
  #layerMenu{max-height:calc(100dvh - 140px)}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
+.quick{display:grid;grid-template-columns:repeat(auto-fit,minmax(106px,1fr));gap:7px;padding:6px 5px 9px}
+.jump{font-size:.84rem;border:var(--line);background:#9bbdeb0a;gap:6px;padding:10px 5px;border-radius:11px}
+.jump:hover,.jump:focus-visible{background:#91bff21a}
+.jump svg{color:#aacbe5}
+.jump[data-region=red] svg{color:#ff946d}
+.jump[data-region=belt] svg{color:#73e8d8}
+@media(max-width:380px){.quick{grid-template-columns:1fr 1fr}}
